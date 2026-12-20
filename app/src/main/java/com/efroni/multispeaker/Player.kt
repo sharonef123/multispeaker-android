@@ -30,14 +30,36 @@ object Player {
     private var upcoming: Track? = null
     @Volatile private var prefetch: Pair<Track, PcmClip>? = null
 
+    /** נקרא ב-onCreate: טוען את התור השמור (מקומית בלבד). */
+    fun init(ctx: Context) {
+        app = ctx.applicationContext
+        if (queue.isNotEmpty()) return
+        try {
+            val arr = org.json.JSONArray(app!!.getSharedPreferences("queue", Context.MODE_PRIVATE).getString("items", "[]"))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                queue.add(Track(Uri.parse(o.getString("u")), o.getString("n")))
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun persist() {
+        val a = app ?: return
+        val arr = org.json.JSONArray()
+        queue.forEach { arr.put(org.json.JSONObject().put("u", it.uri.toString()).put("n", it.name)) }
+        a.getSharedPreferences("queue", Context.MODE_PRIVATE).edit().putString("items", arr.toString()).apply()
+    }
+
     fun add(ctx: Context, uris: List<Uri>) {
         uris.forEach { queue.add(Track(it, displayName(ctx, it))) }
+        persist()
     }
 
     fun remove(i: Int) {
         if (i !in queue.indices) return
         queue.removeAt(i)
         if (i <= current) current--   // אם הוסר השיר המנגן, הבא בתור ימשיך אחריו
+        persist()
     }
 
     fun move(i: Int, delta: Int) {
@@ -45,9 +67,10 @@ object Player {
         if (i !in queue.indices || j !in queue.indices) return
         val t = queue.removeAt(i); queue.add(j, t)
         current = when (current) { i -> j; j -> i; else -> current }
+        persist()
     }
 
-    fun clear() { halt(); queue.clear(); current = -1; status = "" }
+    fun clear() { halt(); queue.clear(); current = -1; status = ""; persist() }
 
     fun play(ctx: Context, chans: List<Channel>, index: Int = -1) {
         if (queue.isEmpty()) return
