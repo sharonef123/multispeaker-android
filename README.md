@@ -1,4 +1,6 @@
-# רמקולים מרובים (MultiSpeaker) - Efroni Projects
+# MultiSpeaker
+
+**רמקולים מרובים** · Efroni Projects
 
 מנגן את אותו שיר על כמה רמקולים במקביל (JBL, סוני וכל מותג), עם שליטה נפרדת בכל רמקול.
 
