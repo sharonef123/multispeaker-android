@@ -35,7 +35,33 @@ fun SourcesScreen() {
             .map { MusicApp(it, pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString()) }
     }
 
+    // אפליקציות היצרנים של הרמקולים (קבוצות מובנות: PartyBoost, Party Connect וכו')
+    val brandApps = remember {
+        val pm = ctx.packageManager
+        val keys = listOf("jbl", "sony", "music center", "soundcore", "anker", "bose", "marshall", "ultimate ears", "ue boom", "jvc", "harman", "samsung smartthings", "smartthings")
+        pm.getInstalledApplications(0).mapNotNull {
+            val l = pm.getApplicationLabel(it).toString()
+            if (pm.getLaunchIntentForPackage(it.packageName) != null && keys.any { k -> l.lowercase().contains(k) }) MusicApp(it.packageName, l) else null
+        }.filter { it.pkg != ctx.packageName }
+    }
+
     LazyColumn(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            GlassCard {
+                Text("קבוצות רמקולים מובנות", style = MaterialTheme.typography.titleMedium)
+                Text("Dual Audio וקבוצות של היצרן (PartyBoost, Party Connect ועוד) מנוהלות על ידי המערכת או אפליקציית היצרן. אפליקציה אחרת לא יכולה לשלוט בהן, אבל מכאן אפשר להגיע אליהן ישר. בקבוצת יצרן הטלפון רואה רק רמקול אחד.",
+                    style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Bluetooth") }
+                    OutlinedButton(onClick = { ctx.startActivity(Intent(Settings.Panel.ACTION_VOLUME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("עוצמה לפי התקן") }
+                }
+                brandApps.forEach { a ->
+                    OutlinedButton(onClick = {
+                        ctx.packageManager.getLaunchIntentForPackage(a.pkg)?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("פתח: ${a.label}") }
+                }
+            }
+        }
         item {
             GlassCard {
                 Text("מקורות מוזיקה", style = MaterialTheme.typography.titleMedium)
