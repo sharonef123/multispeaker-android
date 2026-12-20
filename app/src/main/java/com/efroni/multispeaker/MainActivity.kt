@@ -43,10 +43,11 @@ class MainActivity : ComponentActivity() {
         var master by remember { mutableFloatStateOf(engine.master) }
         var errs by remember { mutableStateOf(listOf<String>()) }
         var tab by remember { mutableIntStateOf(0) }
+        var showPhone by remember { mutableStateOf(getSharedPreferences("ui", MODE_PRIVATE).getBoolean("phone", false)) }
         var rev by remember { mutableIntStateOf(0) }   // מרענן כרטיסים אחרי פעולה מרוכזת
 
         fun refresh() {
-            val devs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.type in Engine.SUPPORTED }
+            val devs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.type in Engine.SUPPORTED && (showPhone || it.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) }
             val old = channels.associateBy { it.id }
             val prefs = getSharedPreferences("channels", MODE_PRIVATE)
             fun make(dev: AudioDeviceInfo?) = old[dev?.id ?: -1] ?: Channel(dev).also { c ->
@@ -121,7 +122,11 @@ class MainActivity : ComponentActivity() {
                             channels, errs, master, { master = it; engine.master = it },
                             onAdd = { picker.launch(arrayOf("audio/*")) }, onGoSpeakers = { tab = 1 }
                         )
-                        1 -> SpeakersScreen(channels, rev, ::save) { rev++ }
+                        1 -> SpeakersScreen(channels, rev, ::save, { rev++ }, showPhone) {
+                            showPhone = it
+                            getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("phone", it).apply()
+                            refresh()
+                        }
                         2 -> ScenesScreen(channels, ::save) { rev++ }
                         else -> AboutScreen(onWipe = {
                             Player.clear()

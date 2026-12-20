@@ -101,6 +101,8 @@ class Engine {
     private val errList = java.util.Collections.synchronizedList(mutableListOf<String>())
     val errors: List<String> get() = synchronized(errList) { errList.toList() }
     @Volatile var master = 1f
+    /** הנמכה זמנית כשאפליקציה אחרת מבקשת (למשל התראה). */
+    @Volatile var duck = 1f
     /** נקרא כשכל הערוצים סיימו. הפרמטר: true אם הקטע נגמר מעצמו (לא נעצר ידנית). */
     @Volatile var onFinished: ((Boolean) -> Unit)? = null
     private val running = java.util.concurrent.atomic.AtomicInteger()
@@ -204,7 +206,7 @@ class Engine {
                             if (t.playbackHeadPosition - c.headBase >= written) break
                             Thread.sleep(40); continue
                         }
-                        t.setVolume(if (c.muted) 0f else (c.volume * master).coerceIn(0f, 1f))
+                        t.setVolume(if (c.muted) 0f else (c.volume * master * duck).coerceIn(0f, 1f))
                         val len = minOf(chunk, clip.data.size - pos)
                         val buf = clip.data.copyOfRange(pos, pos + len)
                         dsp.update(c)

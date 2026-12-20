@@ -1,6 +1,9 @@
 package com.efroni.multispeaker
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -50,6 +53,37 @@ object Player {
         a.getSharedPreferences("queue", Context.MODE_PRIVATE).edit().putString("items", arr.toString()).apply()
     }
 
+    // ---- פוקוס אודיו: מכבד אפליקציות אחרות (שיחות, התראות) ולא מנגן מעליהן ----
+    private var focusReq: AudioFocusRequest? = null
+    private var resumeOnGain = false
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> { if (active && !paused) pause(); resumeOnGain = false }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { if (active && !paused) { pause(); resumeOnGain = true } }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> engine.duck = 0.3f
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                engine.duck = 1f
+                if (resumeOnGain && active && paused) resume()
+                resumeOnGain = false
+            }
+        }
+    }
+
+    private fun requestFocus() {
+        val am = app?.getSystemService(AudioManager::class.java) ?: return
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setOnAudioFocusChangeListener(focusListener, main).build()
+        focusReq = req
+        am.requestAudioFocus(req)
+    }
+
+    private fun abandonFocus() {
+        focusReq?.let { app?.getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it) }
+        focusReq = null; engine.duck = 1f; resumeOnGain = false
+    }
+
     fun add(ctx: Context, uris: List<Uri>) {
         uris.forEach { queue.add(Track(it, displayName(ctx, it))) }
         persist()
@@ -79,6 +113,7 @@ object Player {
         failures = 0
         PlaybackService.start(app!!)
         engine.onFinished = { natural -> if (natural) main.post { advance() } }
+        if (!active) requestFocus()
         active = true
         load(if (index in queue.indices) index else if (current in queue.indices) current else 0)
     }
@@ -104,6 +139,7 @@ object Player {
     private fun halt() {
         gen++; prefetch = null; upcoming = null
         engine.stopAll()
+        abandonFocus()
         active = false; paused = false
     }
 

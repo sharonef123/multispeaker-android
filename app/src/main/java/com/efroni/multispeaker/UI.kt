@@ -201,7 +201,10 @@ fun MiniPlayer() {
 // ============================== רמקולים ==============================
 
 @Composable
-fun SpeakersScreen(channels: List<Channel>, rev: Int, save: () -> Unit, bump: () -> Unit) {
+fun SpeakersScreen(
+    channels: List<Channel>, rev: Int, save: () -> Unit, bump: () -> Unit,
+    showPhone: Boolean, onShowPhone: (Boolean) -> Unit
+) {
     val engine = Player.engine
     val external = channels.count { it.device != null && it.device.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
     val ctx = LocalContext.current
@@ -212,6 +215,10 @@ fun SpeakersScreen(channels: List<Channel>, rev: Int, save: () -> Unit, bump: ()
                 "פעיל = ינגן בתור. כדי לחבר רמקול חדש, חבר אותו בהגדרות Bluetooth והוא יופיע כאן.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(showPhone, onShowPhone)
+                Text("  הצג גם את רמקול הטלפון עצמו", style = MaterialTheme.typography.bodyMedium)
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(onClick = { ctx.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }) { Text("הגדרות Bluetooth") }
                 OutlinedButton(onClick = { channels.forEach { it.enabled = true }; save(); bump() }) { Text("הפעל את כולם") }
