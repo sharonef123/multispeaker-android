@@ -80,6 +80,11 @@ class Channel(val device: AudioDeviceInfo) {
     fun setEqAll(g: FloatArray) { eq = g.copyOf(); eqVer++ }
     internal var track: AudioTrack? = null
     internal var thread: Thread? = null
+    // מעקב מיקום ודילוג
+    @Volatile internal var seekReq = -1
+    @Volatile internal var baseFrame = 0
+    @Volatile internal var headBase = 0
+    @Volatile internal var silFrames = 0
 }
 
 /**
@@ -100,6 +105,27 @@ class Engine {
         if (running.decrementAndGet() <= 0) { playing = false; onFinished?.invoke(!stop.get()) }
     }
     private var active = listOf<Channel>()
+    @Volatile private var userPaused = false
+    @Volatile private var sampleRate = 44100
+    @Volatile var durationMs = 0L
+        private set
+
+    /** מיקום הניגון הנוכחי באלפיות שנייה (לפי ראש ההשמעה של הערוץ הראשון). */
+    fun positionMs(): Long {
+        val c = active.firstOrNull { it.track != null } ?: return 0
+        return try {
+            val t = c.track ?: return 0
+            val frames = c.baseFrame + maxOf(0, t.playbackHeadPosition - c.headBase - c.silFrames)
+            minOf(durationMs, frames * 1000L / sampleRate)
+        } catch (_: Exception) { 0 }
+    }
+
+    /** דילוג לנקודה בשיר. אם הנגן מושהה, הדילוג ממשיך לנגן. */
+    fun seekToMs(ms: Long) {
+        val frame = (ms.coerceIn(0, durationMs) * sampleRate / 1000).toInt()
+        active.forEach { it.seekReq = frame }
+        if (userPaused) resume()
+    }
 
     fun start(clip: PcmClip, channels: List<Channel>) {
         val cb = onFinished
@@ -107,6 +133,9 @@ class Engine {
         stopAll()
         onFinished = cb
         stop.set(false)
+        userPaused = false
+        sampleRate = clip.sampleRate
+        durationMs = clip.data.size.toLong() / clip.channels * 1000 / clip.sampleRate
         errList.clear()
         active = channels.filter { it.enabled }
         val mask = if (clip.channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
@@ -124,6 +153,7 @@ class Engine {
                     .setTransferMode(AudioTrack.MODE_STREAM).build()
                 if (!t.setPreferredDevice(c.device)) errList.add("${name(c.device)}: הניתוב נדחה")
                 c.track = t
+                c.seekReq = -1
             } catch (e: Exception) {
                 errList.add("${name(c.device)}: ${e.message}")
             }
@@ -135,13 +165,41 @@ class Engine {
             val t = c.track ?: continue
             c.thread = Thread {
                 try {
-                    t.play()
-                    val silence = (clip.sampleRate * clip.channels * c.delayMs / 1000)
-                    if (silence > 0) t.write(ShortArray(silence), 0, silence)
+                    val ch = clip.channels
+                    val totalFrames = clip.data.size / ch
+                    var dsp = Dsp(clip.sampleRate, ch)
+                    val chunk = 4096 * ch
                     var pos = 0
-                    val dsp = Dsp(clip.sampleRate, clip.channels)
-                    val chunk = 4096 * clip.channels
-                    while (pos < clip.data.size && !stop.get()) {
+                    var written = 0L          // פריימים שנכתבו מאז ה-flush האחרון (כולל השהיה)
+                    c.baseFrame = 0
+                    c.headBase = t.playbackHeadPosition
+
+                    fun writeSilence() {
+                        val frames = clip.sampleRate * c.delayMs / 1000
+                        c.silFrames = frames
+                        if (frames > 0) { t.write(ShortArray(frames * ch), 0, frames * ch); written += frames }
+                    }
+                    t.play()
+                    writeSilence()
+
+                    while (!stop.get()) {
+                        val rq = c.seekReq
+                        if (rq >= 0) {                       // דילוג בתוך השיר
+                            c.seekReq = -1
+                            val f = rq.coerceIn(0, totalFrames)
+                            t.pause(); t.flush()
+                            pos = f * ch; written = 0
+                            c.baseFrame = f
+                            c.headBase = t.playbackHeadPosition
+                            dsp = Dsp(clip.sampleRate, ch)
+                            if (!userPaused) t.play()
+                            writeSilence()
+                            continue
+                        }
+                        if (pos >= clip.data.size) {         // הכול נכתב; ממתינים שהנגינה תתרוקן
+                            if (t.playbackHeadPosition - c.headBase >= written) break
+                            Thread.sleep(40); continue
+                        }
                         t.setVolume(if (c.muted) 0f else (c.volume * master).coerceIn(0f, 1f))
                         val len = minOf(chunk, clip.data.size - pos)
                         val buf = clip.data.copyOfRange(pos, pos + len)
@@ -150,11 +208,12 @@ class Engine {
                         val w = t.write(buf, 0, len)
                         if (w < 0) break
                         pos += w
+                        written += w / ch
                     }
                 } catch (e: Exception) {
                     errList.add("${name(c.device)}: ${e.message}")
                 } finally {
-                    try { t.stop() } catch (_: Exception) {}
+                    try { if (stop.get()) { t.pause(); t.flush() }; t.stop() } catch (_: Exception) {}
                     t.release()
                     c.track = null
                     threadDone()
@@ -190,8 +249,8 @@ class Engine {
         }.start()
     }
 
-    fun pause() = active.forEach { it.track?.pause() }
-    fun resume() = active.forEach { it.track?.play() }
+    fun pause() { userPaused = true; active.forEach { it.track?.pause() } }
+    fun resume() { userPaused = false; active.forEach { it.track?.play() } }
 
     fun stopAll() {
         stop.set(true)

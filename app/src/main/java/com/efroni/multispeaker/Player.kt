@@ -85,6 +85,10 @@ object Player {
 
     fun next() { if (active) pickNext(current).let { if (it >= 0) load(it) else finish("התור הסתיים") } }
     fun prev() { if (active) load((current - 1).coerceAtLeast(0)) }
+    /** דילוג בתוך השיר הנוכחי. */
+    fun seek(ms: Long) { if (active) { engine.seekToMs(ms); paused = false; status = "מנגן: ${queue.getOrNull(current)?.name ?: ""}" } }
+    fun skipBy(deltaMs: Long) = seek((engine.positionMs() + deltaMs).coerceAtLeast(0))
+
     fun pause() { engine.pause(); paused = true; status = "מושהה" }
     fun resume() { engine.resume(); paused = false; status = "מנגן: ${queue.getOrNull(current)?.name ?: ""}" }
 

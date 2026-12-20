@@ -49,6 +49,19 @@ fun PlayerScreen(
     }
     val canPlay = Player.queue.isNotEmpty() && channels.any { it.enabled }
 
+    // התקדמות בשיר
+    var posMs by remember { mutableLongStateOf(0L) }
+    var durMs by remember { mutableLongStateOf(0L) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Player.active) {
+        while (true) {
+            durMs = if (Player.active) Player.engine.durationMs else 0L
+            if (!dragging) posMs = if (Player.active) Player.engine.positionMs() else 0L
+            kotlinx.coroutines.delay(250)
+        }
+    }
+
     LazyColumn(contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             GlassCard(highlight = Player.active) {
@@ -65,11 +78,25 @@ fun PlayerScreen(
                         textAlign = TextAlign.Center, maxLines = 2
                     )
                     Text(Player.status, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RoundBtn("⏮", 52, enabled = Player.active) { Player.prev() }
+                    Spacer(Modifier.height(6.dp))
+                    val shown = if (dragging) dragValue else posMs.toFloat()
+                    Slider(
+                        value = shown.coerceIn(0f, maxOf(durMs, 1L).toFloat()),
+                        onValueChange = { dragging = true; dragValue = it },
+                        onValueChangeFinished = { Player.seek(dragValue.toLong()); posMs = dragValue.toLong(); dragging = false },
+                        valueRange = 0f..maxOf(durMs, 1L).toFloat(),
+                        enabled = Player.active && durMs > 0
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(fmtTime(shown.toLong()), style = MaterialTheme.typography.bodySmall, color = Brand.Cyan)
+                        Text(fmtTime(durMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RoundBtn("⏮", 44, enabled = Player.active) { Player.prev() }
+                        RoundBtn("−10", 42, enabled = Player.active) { Player.skipBy(-10_000) }
                         RoundBtn(
-                            if (Player.active && !Player.paused) "⏸" else "▶", 72,
+                            if (Player.active && !Player.paused) "⏸" else "▶", 64,
                             enabled = Player.active || canPlay
                         ) {
                             when {
@@ -78,8 +105,9 @@ fun PlayerScreen(
                                 else -> Player.play(ctx, channels)
                             }
                         }
-                        RoundBtn("⏭", 52, enabled = Player.active) { Player.next() }
-                        RoundBtn("⏹", 52, enabled = Player.active) { Player.stop() }
+                        RoundBtn("+10", 42, enabled = Player.active) { Player.skipBy(10_000) }
+                        RoundBtn("⏭", 44, enabled = Player.active) { Player.next() }
+                        RoundBtn("⏹", 44, enabled = Player.active) { Player.stop() }
                     }
                     if (Player.queue.isNotEmpty() && channels.none { it.enabled }) {
                         TextButton(onClick = onGoSpeakers) {
@@ -135,12 +163,17 @@ fun PlayerScreen(
     }
 }
 
+private fun fmtTime(ms: Long): String {
+    val s = ms / 1000
+    return "%d:%02d".format(s / 60, s % 60)
+}
+
 @Composable
 private fun RoundBtn(label: String, size: Int, enabled: Boolean = true, onClick: () -> Unit) {
     Button(
         onClick = onClick, enabled = enabled, shape = CircleShape,
         modifier = Modifier.size(size.dp), contentPadding = PaddingValues(0.dp)
-    ) { Text(label, fontSize = (size / 2.6).sp) }
+    ) { Text(label, fontSize = (size / if (label.length > 1) 3.4 else 2.6).sp, maxLines = 1) }
 }
 
 /** נגן מיני שמופיע בלשוניות האחרות בזמן ניגון. */
