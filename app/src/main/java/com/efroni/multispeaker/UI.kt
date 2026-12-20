@@ -27,6 +27,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private val listPad = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
 
@@ -219,6 +222,7 @@ fun SpeakersScreen(channels: List<Channel>, rev: Int, save: () -> Unit, bump: ()
                 }) { Text("אפס הכול") }
             }
         }
+        item { CalibrationCard(channels, save, bump) }
         items(channels.toList(), key = { it.device.id }) { ch ->
             var on by remember(ch, rev) { mutableStateOf(ch.enabled) }
             var mute by remember(ch, rev) { mutableStateOf(ch.muted) }
@@ -242,7 +246,7 @@ fun SpeakersScreen(channels: List<Channel>, rev: Int, save: () -> Unit, bump: ()
                 }
                 Slider(vol, { vol = it; ch.volume = it }, onValueChangeFinished = { save() })
                 Text("השהיה ${delay.toInt()} ms (סנכרון בין רמקולים)")
-                Slider(delay, { delay = it; ch.delayMs = it.toInt() }, valueRange = 0f..500f, onValueChangeFinished = { save() })
+                Slider(delay, { delay = it; ch.delayMs = it.toInt() }, valueRange = 0f..1000f, onValueChangeFinished = { save() })
                 Text("ערוץ שמע")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("סטריאו", "שמאל", "ימין", "מונו").forEachIndexed { i, label ->
@@ -346,7 +350,7 @@ fun AboutScreen(onWipe: () -> Unit) {
                 Text(
                     "כל הנתונים - הגדרות הרמקולים, האקולייזר, התרחישים ורשימת השירים - נשמרים מקומית בלבד, בתוך המכשיר. " +
                     "האפליקציה לא מבקשת הרשאת אינטרנט ולכן אינה יכולה לשלוח מידע החוצה, וגיבוי הענן שלה כבוי. " +
-                    "קבצי השמע נקראים ישירות מהמכשיר ולא מועתקים או מועלים.",
+                    "קבצי השמע נקראים ישירות מהמכשיר ולא מועתקים או מועלים. המיקרופון משמש רק בכיול הסנכרון, בזמן אמת, ההקלטה נשארת בזיכרון ונמחקת מיד בסיומו.",
                     Modifier.padding(top = 6.dp)
                 )
                 OutlinedButton(onClick = { confirm = true }, Modifier.padding(top = 8.dp)) { Text("מחק את כל הנתונים המקומיים") }
@@ -377,4 +381,80 @@ fun AboutScreen(onWipe: () -> Unit) {
         confirmButton = { TextButton(onClick = { confirm = false; onWipe() }) { Text("מחק") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("ביטול") } }
     )
+}
+
+// ============================== כיול סנכרון ==============================
+
+@Composable
+fun CalibrationCard(channels: List<Channel>, save: () -> Unit, bump: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var phase by remember { mutableIntStateOf(0) }   // 0 הסבר, 1 רץ, 2 תוצאות
+    var progress by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf(listOf<Calibrator.Result>()) }
+    val active = channels.filter { it.enabled }
+
+    fun start() {
+        Player.stop()
+        phase = 1; progress = "מתחיל..."
+        scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val r = Calibrator.run(active) { p -> progress = p }
+            results = r; phase = 2
+        }
+    }
+    val perm = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) start() else progress = "נדרשת הרשאת מיקרופון לכיול (ההקלטה לא נשמרת)"
+    }
+
+    GlassCard {
+        Text("כיול סנכרון אוטומטי", style = MaterialTheme.typography.titleMedium, color = Brand.Mint)
+        when (phase) {
+            0 -> {
+                Text(
+                    "לכל רמקול Bluetooth יש השהיה אחרת. הכיול משמיע צליל קצר בכל רמקול פעיל, מקליט במיקרופון ומחשב את ההשהיה המתקנת. " +
+                    "הנח את הטלפון באמצע בין הרמקולים, בחדר שקט, ושים את הרמקולים בעוצמה בינונית.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (progress.isNotEmpty()) Text(progress, color = MaterialTheme.colorScheme.error)
+                Button(
+                    enabled = active.size >= 2,
+                    onClick = {
+                        if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) start()
+                        else perm.launch(android.Manifest.permission.RECORD_AUDIO)
+                    },
+                    modifier = Modifier.padding(top = 6.dp)
+                ) { Text(if (active.size >= 2) "התחל כיול (${active.size} רמקולים)" else "הפעל לפחות שני רמקולים") }
+            }
+            1 -> {
+                Text(progress)
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 6.dp))
+                OutlinedButton(onClick = { Calibrator.cancel.set(true) }) { Text("בטל") }
+            }
+            else -> {
+                val ok = results.filter { it.latencyMs != null }
+                val maxLat = ok.maxOfOrNull { it.latencyMs!! } ?: 0.0
+                results.forEach { r ->
+                    val name = r.channel.device.productName.toString()
+                    if (r.latencyMs != null) {
+                        val d = (maxLat - r.latencyMs).roundToInt().coerceIn(0, 1000)
+                        Text("$name: ${r.latencyMs.roundToInt()} ms  ←  השהיה מתקנת $d ms", fontWeight = FontWeight.Bold)
+                    } else {
+                        Text("$name: ${r.note}", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                Text(
+                    "הרמקול האיטי ביותר נשאר ב-0 ms, והאחרים מושהים כדי להתיישר איתו.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    Button(enabled = ok.size >= 2, onClick = {
+                        ok.forEach { it.channel.delayMs = (maxLat - it.latencyMs!!).roundToInt().coerceIn(0, 1000) }
+                        save(); bump(); phase = 0; progress = ""
+                    }) { Text("החל") }
+                    OutlinedButton(onClick = { phase = 0; progress = "" }) { Text("סגור") }
+                    OutlinedButton(onClick = { start() }) { Text("שוב") }
+                }
+            }
+        }
+    }
 }
