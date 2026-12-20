@@ -99,13 +99,13 @@ object Calibrator {
         try {
             for ((idx, c) in chs.withIndex()) {
                 if (cancel.get()) { out.add(Result(c, null, "בוטל")); continue }
-                val label = Engine.name(c.device)
+                val label = c.label
                 progress("מכייל ${idx + 1}/${chs.size}: $label")
                 var t: AudioTrack? = null
                 try {
                     t = AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(af)
                         .setBufferSizeInBytes(minBuf * 4).setTransferMode(AudioTrack.MODE_STREAM).build()
-                    t.setPreferredDevice(c.device)
+                    c.device?.let { d -> t.setPreferredDevice(d) }
                     t.setVolume(1f)
                     t.play()
                     fun streamSilence(ms: Int) { repeat(ms / 20) { if (!cancel.get()) t.write(silence, 0, chunk) } }

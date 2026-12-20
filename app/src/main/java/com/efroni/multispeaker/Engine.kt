@@ -66,8 +66,11 @@ fun decodeToPcm(ctx: Context, uri: Uri): PcmClip {
 }
 
 /** ערוץ פלט אחד = רמקול אחד, עם עוצמה והשהיה משלו. */
-class Channel(val device: AudioDeviceInfo) {
-    val key: String get() = "${device.type}:${device.address.ifEmpty { device.productName.toString() }}"
+class Channel(val device: AudioDeviceInfo?) {
+    /** device == null: "מסלול המערכת" - בלי ניתוב ייעודי, לשימוש עם Dual Audio של סמסונג. */
+    val id: Int get() = device?.id ?: -1
+    val key: String get() = device?.let { "${it.type}:${it.address.ifEmpty { it.productName.toString() }}" } ?: "system"
+    val label: String get() = device?.let { Engine.name(it) } ?: "מסלול המערכת (Dual Audio)"
     @Volatile var volume = 1f
     @Volatile var delayMs = 0
     @Volatile var enabled = false
@@ -151,11 +154,12 @@ class Engine {
                 val t = AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(af)
                     .setBufferSizeInBytes(minBuf * 4)
                     .setTransferMode(AudioTrack.MODE_STREAM).build()
-                if (!t.setPreferredDevice(c.device)) errList.add("${name(c.device)}: הניתוב נדחה")
+                val dev = c.device
+                if (dev != null && !t.setPreferredDevice(dev)) errList.add("${c.label}: הניתוב נדחה")
                 c.track = t
                 c.seekReq = -1
             } catch (e: Exception) {
-                errList.add("${name(c.device)}: ${e.message}")
+                errList.add("${c.label}: ${e.message}")
             }
         }
         running.set(active.count { it.track != null })
@@ -211,7 +215,7 @@ class Engine {
                         written += w / ch
                     }
                 } catch (e: Exception) {
-                    errList.add("${name(c.device)}: ${e.message}")
+                    errList.add("${c.label}: ${e.message}")
                 } finally {
                     try { if (stop.get()) { t.pause(); t.flush() }; t.stop() } catch (_: Exception) {}
                     t.release()

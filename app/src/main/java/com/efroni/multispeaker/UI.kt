@@ -203,7 +203,7 @@ fun MiniPlayer() {
 @Composable
 fun SpeakersScreen(channels: List<Channel>, rev: Int, save: () -> Unit, bump: () -> Unit) {
     val engine = Player.engine
-    val external = channels.count { it.device.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+    val external = channels.count { it.device != null && it.device.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
     val ctx = LocalContext.current
     LazyColumn(contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -224,7 +224,7 @@ fun SpeakersScreen(channels: List<Channel>, rev: Int, save: () -> Unit, bump: ()
         }
         item { DiagCard() }
         item { CalibrationCard(channels, save, bump) }
-        items(channels.toList(), key = { it.device.id }) { ch ->
+        items(channels.toList(), key = { it.id }) { ch ->
             var on by remember(ch, rev) { mutableStateOf(ch.enabled) }
             var mute by remember(ch, rev) { mutableStateOf(ch.muted) }
             var vol by remember(ch, rev) { mutableFloatStateOf(ch.volume) }
@@ -236,11 +236,15 @@ fun SpeakersScreen(channels: List<Channel>, rev: Int, save: () -> Unit, bump: ()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(on, { on = it; ch.enabled = it; save() })
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        Text(ch.device.productName.toString(), fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(Engine.typeName(ch.device.type), style = MaterialTheme.typography.bodySmall, color = Brand.Cyan)
+                        Text(ch.device?.productName?.toString() ?: ch.label, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(ch.device?.let { Engine.typeName(it.type) } ?: "ללא ניתוב ייעודי - לפי הגדרות המערכת", style = MaterialTheme.typography.bodySmall, color = Brand.Cyan)
                     }
-                    TextButton(onClick = { engine.testTone(ch.device) }) { Text("🔊 בדיקה") }
+                    TextButton(enabled = ch.device != null, onClick = { ch.device?.let { engine.testTone(it) } }) { Text("🔊 בדיקה") }
                 }
+                if (ch.device == null) Text(
+                    "הניגון עובר דרך הגדרות המערכת. עם Dual Audio של סמסונג שני הרמקולים מקבלים את אותו צליל, ואי אפשר לשלוט בהם או לסנכרן ביניהם בנפרד. אל תפעיל אותו יחד עם רמקול ספציפי.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("עוצמה ${(vol * 100).toInt()}%", Modifier.weight(1f))
                     FilterChip(mute, { mute = !mute; ch.muted = mute; save() }, { Text("השתק") })
@@ -393,7 +397,7 @@ fun CalibrationCard(channels: List<Channel>, save: () -> Unit, bump: () -> Unit)
     var phase by remember { mutableIntStateOf(0) }   // 0 הסבר, 1 רץ, 2 תוצאות
     var progress by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(listOf<Calibrator.Result>()) }
-    val active = channels.filter { it.enabled }
+    val active = channels.filter { it.enabled && it.device != null }
 
     fun start() {
         Player.stop()
@@ -435,7 +439,7 @@ fun CalibrationCard(channels: List<Channel>, save: () -> Unit, bump: () -> Unit)
                 val ok = results.filter { it.latencyMs != null }
                 val maxLat = ok.maxOfOrNull { it.latencyMs!! } ?: 0.0
                 results.forEach { r ->
-                    val name = r.channel.device.productName.toString()
+                    val name = r.channel.device?.productName?.toString() ?: r.channel.label
                     if (r.latencyMs != null) {
                         val d = (maxLat - r.latencyMs).roundToInt().coerceIn(0, 1000)
                         Text("$name: ${r.latencyMs.roundToInt()} ms  ←  השהיה מתקנת $d ms", fontWeight = FontWeight.Bold)

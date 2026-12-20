@@ -47,19 +47,19 @@ class MainActivity : ComponentActivity() {
 
         fun refresh() {
             val devs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.type in Engine.SUPPORTED }
-            val old = channels.associateBy { it.device.id }
+            val old = channels.associateBy { it.id }
             val prefs = getSharedPreferences("channels", MODE_PRIVATE)
-            channels.clear()
-            devs.forEach {
-                channels.add(old[it.id] ?: Channel(it).also { c ->
-                    c.volume = prefs.getFloat("${c.key}.vol", 1f)
-                    c.delayMs = prefs.getInt("${c.key}.delay", 0)
-                    c.enabled = prefs.getBoolean("${c.key}.on", false)
-                    c.muted = prefs.getBoolean("${c.key}.mute", false)
-                    c.mode = prefs.getInt("${c.key}.mode", 0)
-                    c.setEqAll(FloatArray(EqSpec.FREQS.size) { i -> prefs.getFloat("${c.key}.eq$i", 0f) })
-                })
+            fun make(dev: AudioDeviceInfo?) = old[dev?.id ?: -1] ?: Channel(dev).also { c ->
+                c.volume = prefs.getFloat("${c.key}.vol", 1f)
+                c.delayMs = prefs.getInt("${c.key}.delay", 0)
+                c.enabled = prefs.getBoolean("${c.key}.on", false)
+                c.muted = prefs.getBoolean("${c.key}.mute", false)
+                c.mode = prefs.getInt("${c.key}.mode", 0)
+                c.setEqAll(FloatArray(EqSpec.FREQS.size) { i -> prefs.getFloat("${c.key}.eq$i", 0f) })
             }
+            channels.clear()
+            channels.add(make(null))            // מסלול המערכת (Dual Audio)
+            devs.forEach { channels.add(make(it)) }
         }
 
         fun save() {
