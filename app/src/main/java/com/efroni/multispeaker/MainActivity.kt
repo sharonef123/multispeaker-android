@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
                     Column {
                         if (tab != 0) MiniPlayer()
                         NavigationBar(containerColor = Color.White.copy(alpha = 0.06f)) {
-                            listOf("🎵" to "ניגון", "🔊" to "רמקולים", "🎛️" to "תרחישים", "ℹ️" to "אודות").forEachIndexed { i, (ic, label) ->
+                            listOf("🎵" to "ניגון", "🔊" to "רמקולים", "🎛️" to "תרחישים", "🎧" to "מקורות", "ℹ️" to "אודות").forEachIndexed { i, (ic, label) ->
                                 NavigationBarItem(
                                     selected = tab == i, onClick = { tab = i },
                                     icon = { Text(ic) }, label = { Text(label) }
@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
                             refresh()
                         }
                         2 -> ScenesScreen(channels, ::save) { rev++ }
+                        3 -> SourcesScreen()
                         else -> AboutScreen(onWipe = {
                             Player.clear()
                             listOf("channels", "scenes", "queue").forEach { getSharedPreferences(it, MODE_PRIVATE).edit().clear().apply() }
