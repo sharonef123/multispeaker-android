@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -23,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -110,7 +112,13 @@ class MainActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
-                Text("רמקולים מרובים", style = MaterialTheme.typography.headlineSmall)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Image(painterResource(R.drawable.ic_logo), contentDescription = "Efroni Projects", modifier = Modifier.size(48.dp))
+                    Column {
+                        Text("רמקולים מרובים", style = MaterialTheme.typography.headlineSmall)
+                        Text("Efroni Projects", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { picker.launch(arrayOf("audio/*")) }) { Text("הוסף שירים") }
                     OutlinedButton(onClick = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) { Text("הגדרות Bluetooth") }
@@ -250,6 +258,22 @@ class MainActivity : ComponentActivity() {
                             }) { Text("החל את האקולייזר הזה על כל הרמקולים") }
                         }
                     }
+                }
+            }
+            item {
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.size(36.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Efroni Projects", fontWeight = FontWeight.Bold)
+                        Text("efroniprojects@gmail.com", style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = {
+                        try {
+                            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:efroniprojects@gmail.com"))
+                                .putExtra(Intent.EXTRA_SUBJECT, "רמקולים מרובים - פנייה"))
+                        } catch (_: Exception) {}
+                    }) { Text("צור קשר") }
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }
