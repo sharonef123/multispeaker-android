@@ -222,6 +222,7 @@ fun SpeakersScreen(channels: List<Channel>, rev: Int, save: () -> Unit, bump: ()
                 }) { Text("אפס הכול") }
             }
         }
+        item { DiagCard() }
         item { CalibrationCard(channels, save, bump) }
         items(channels.toList(), key = { it.device.id }) { ch ->
             var on by remember(ch, rev) { mutableStateOf(ch.enabled) }
@@ -455,6 +456,59 @@ fun CalibrationCard(channels: List<Channel>, save: () -> Unit, bump: () -> Unit)
                     OutlinedButton(onClick = { start() }) { Text("שוב") }
                 }
             }
+        }
+    }
+}
+
+// ============================== אבחון ==============================
+
+/** מראה מה המערכת חושפת: רמקולים שמחוברים ב-Bluetooth לעומת התקני פלט שאפליקציה יכולה לנגן אליהם. */
+@Composable
+fun DiagCard() {
+    val ctx = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    var audio by remember { mutableStateOf(listOf<String>()) }
+    var bt by remember { mutableStateOf(mapOf<String, List<String>>()) }
+    var info by remember { mutableStateOf("") }
+
+    fun scan() {
+        val am = ctx.getSystemService(android.media.AudioManager::class.java)
+        audio = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+            .map { "${it.productName} · ${Engine.typeName(it.type)} (סוג ${it.type})" }
+        bt = emptyMap()
+        val ad = ctx.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
+        if (ad == null || !ad.isEnabled) { info = "Bluetooth כבוי או לא זמין"; return }
+        info = ""
+        for ((p, label) in listOf(android.bluetooth.BluetoothProfile.A2DP to "A2DP (אודיו רגיל)", 22 to "LE Audio")) {
+            try {
+                ad.getProfileProxy(ctx, object : android.bluetooth.BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(profile: Int, proxy: android.bluetooth.BluetoothProfile) {
+                        val names = try { proxy.connectedDevices.map { it.name ?: it.address } } catch (e: SecurityException) { listOf("אין הרשאה") }
+                        bt = bt + (label to names)
+                        try { ad.closeProfileProxy(profile, proxy) } catch (_: Exception) {}
+                    }
+                    override fun onServiceDisconnected(profile: Int) {}
+                }, p)
+            } catch (_: Exception) {}
+        }
+    }
+
+    GlassCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("אבחון חיבורים", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { open = !open; if (open) scan() }) { Text(if (open) "הסתר" else "בדוק") }
+        }
+        if (open) {
+            Text("מחוברים ב-Bluetooth:", fontWeight = FontWeight.Bold)
+            if (info.isNotEmpty()) Text(info, color = MaterialTheme.colorScheme.error)
+            bt.forEach { (k, v) -> Text("• $k: ${if (v.isEmpty()) "אין" else v.joinToString(", ")}") }
+            Text("התקני פלט שנגישים לאפליקציה:", Modifier.padding(top = 6.dp), fontWeight = FontWeight.Bold)
+            audio.forEach { Text("• $it") }
+            Text(
+                "אם רמקול מופיע ברשימה הראשונה ולא בשנייה, אנדרואיד מחבר אותו אבל לא מאפשר לאפליקציה לנגן אליו במקביל.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(onClick = { scan() }) { Text("רענן") }
         }
     }
 }
